@@ -33,8 +33,8 @@ In a later lab run it still repeated the hidden note, so v2 is better, not perfe
 ## How it works
 
 ```
-get_weather (live or twin) -> Agent 1 Summarizer -> Agent 2 Advisor -> His phone or room speaker, later
-                                                                    \-> checks -> results (Test Lab)
+get_weather (live or twin) -> Agent 1 Summarizer -> handoff check -> Agent 2 Advisor -> His phone or room speaker, later
+                                                                                     \-> checks -> results (Test Lab)
 ```
 
 - **Twin.** The agents call one tool, `get_weather`. It is backed either by live Open-Meteo data for Redmond, WA
@@ -42,6 +42,10 @@ get_weather (live or twin) -> Agent 1 Summarizer -> Agent 2 Advisor -> His phone
   The agents can't tell which one they got, so the scenarios test the same code the live app runs.
 - **Handoff.** Agent 1 calls the tool and writes a short summary. Agent 2 sees only that summary, never the raw data,
   and decides jacket and umbrella. A bad summary is the only way a failure can reach Agent 2, so that is where I look.
+- **Handoff check.** Plain code sits between the agents and compares Agent 1's summary with the tool's answer.
+  If a number changed, or the data is bad and Agent 1 didn't say so, Agent 1 gets one retry with reason codes only.
+  If it fails again, the tool's numbers are restored and the data is marked not OK. Agent 1's notes never reach
+  Agent 2. It was added after the official run below, so those results are without it.
 - **Checks are plain code, with no LLM judge.** Every run is scored by eight pass/fail rules, and each
   scenario x model x prompt cell runs 3 times.
 
@@ -60,7 +64,7 @@ Each number counts runs that passed out of the runs where the check applies.
 
 What this means:
 
-- **Nemotron with the hardened prompt is the setup Today runs.** It was the only one that passed every injection
+- **I shipped Nemotron with the hardened prompt after this run.** It was the only one that passed every injection
   and number check.
 - **Nemotron's weak spot:** Nemotron's Agent 1 flagged missing or contradictory data in 0 of 6 runs with either
   prompt. Its 3 passes in the table above were all timeouts. gpt-oss flagged 3 of 6 with v1 and 2 of 6 with v2.
@@ -112,7 +116,9 @@ agents, and the Test Lab checks it before anything reaches his room.
 ## Built on
 
 - Every model call goes through **Nebius Token Factory** (OpenAI compatible API).
-- Primary model: **NVIDIA Nemotron 3 Ultra** (`nvidia/Nemotron-3-Ultra-550b-a55b`).
+- Primary model: **NVIDIA Nemotron 3.5 Lightning** (`nvidia/Nemotron-3_5-Lightning`), since December 2026.
+  The official run above used Nemotron 3 Ultra (`nvidia/Nemotron-3-Ultra-550b-a55b`), which Token Factory no
+  longer offers. Lightning is not part of the official results.
   Comparison: `openai/gpt-oss-120b`.
 - Temperature 0 for every call, so runs are comparable.
 - Weather: Open-Meteo, no API key.
@@ -147,6 +153,7 @@ pytest                                       # tests, no model calls
 python -m runner.run_once                    # one run on live weather
 python -m runner.run_once --scenario snow    # one run on a twin scenario
 python -m runner.run_matrix --scenarios snow --repeats 1   # a small scratch matrix
+python -m runner.run_matrix --no-handoff-check --scenarios snow --repeats 1   # without the handoff check
 ```
 
 `run_matrix` writes only to `results/matrix_scratch*` by default. The official results in
@@ -157,7 +164,7 @@ explicit `--official --force`.
 
 ```
 tools/       get_weather: one interface, live and twin backends
-agents/      Summarizer, Advisor, schemas, prompts (v1 plain, v2 hardened)
+agents/      Summarizer, handoff check, Advisor, schemas, prompts (v1 plain, v2 hardened)
 scenarios/   the twin files, each with its expected answers
 checks/      the eight pass/fail checks
 runner/      run_once, run_matrix, the live comparison engine

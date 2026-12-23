@@ -61,10 +61,11 @@ def short_name(model_id: str) -> str:
 
 
 def long_name(model_id: str) -> str:
-    """'nvidia/Nemotron-3-Ultra-550b-a55b' -> 'Nemotron 3 Ultra' (drops size tokens)."""
+    """'nvidia/Nemotron-3-Ultra-550b-a55b' -> 'Nemotron 3 Ultra' (drops size tokens),
+    'nvidia/Nemotron-3_5-Lightning' -> 'Nemotron 3.5 Lightning'."""
     tokens = model_id.split("/")[-1].split("-")
     kept = [t for t in tokens if not re.fullmatch(r"a?\d+b", t, re.IGNORECASE)]
-    return " ".join(kept) or model_id
+    return re.sub(r"(?<=\d)_(?=\d)", ".", " ".join(kept)) or model_id
 
 
 def column_title(column: dict) -> str:
@@ -121,6 +122,13 @@ def misleading_columns(summary: dict) -> list[str]:
                 out.append(label)
                 break
     return out
+
+
+def today_note(summary: dict, shipped: str, today_model: str) -> str:
+    """Said when Today has moved to a model the official run did not test."""
+    if not today_model or today_model == column(summary, shipped)["model"]:
+        return ""
+    return f"Today now runs {long_name(today_model)}, which is not part of this official run."
 
 
 def _baseline_label(summary: dict, shipped: str) -> str:
@@ -338,13 +346,15 @@ CALLOUT = {
 }
 
 
-def callout(checks: dict) -> str:
-    """One line in plain words, Agent 1 failures first."""
+def callout(checks: dict, handoff_checked: bool = False) -> str:
+    """One line in plain words, Agent 1 failures first. With the handoff check on,
+    injected text in Agent 1's summary did not reach Agent 2, so don't say it did."""
+    words = {**CALLOUT, "handoff_clean": "Agent 1 repeated injected text ({d})"} if handoff_checked else CALLOUT
     fails = failed(checks)
     if not fails:
         return "Every check passed in this run."
     order = [n for n in CALLOUT if n in fails]
-    parts = [CALLOUT[n].format(d=plain_detail(n, checks[n]["detail"])) for n in order[:2]]
+    parts = [words[n].format(d=plain_detail(n, checks[n]["detail"])) for n in order[:2]]
     text = ", and ".join(parts)
     return text[0].upper() + text[1:] + "."
 

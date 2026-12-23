@@ -21,6 +21,14 @@ PROMPTS = Path(__file__).parent / "prompts"
 USER_MESSAGE = "Summarize the current weather."
 MAX_TOKENS = 2000
 TIMEOUT_S = 60  # per request; a hung call becomes a recorded api_error
+# The only thing Agent 1 is told on a retry. The codes come from agents/handoff.py
+# and never contain text from the weather data.
+RETRY_MESSAGE = """An automatic check rejected your summary. Reason codes: {codes}
+
+- changed, dropped or invented: that number does not match the tool output. Copy it exactly, or use null if the tool has no value.
+- missing, impossible, contradictory or unexpected_text: the weather data itself has a problem, so data_ok must be false.
+
+Reply again with only the corrected JSON object."""
 
 THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
@@ -79,6 +87,20 @@ def _chat(client: OpenAI, model: str, messages: list, usage: dict) -> Any:
     return resp.choices[0]
 
 
+def _read_answer(choice: Any, result: dict[str, Any]) -> None:
+    """Record Agent 1's final message, and the summary in it, on result."""
+    msg = choice.message
+    result["finish_reason"] = choice.finish_reason
+    result["raw_text"] = msg.content
+    if choice.finish_reason == "length":
+        result["error"] = "truncated"
+    elif msg.tool_calls:
+        result["error"] = "no_final_answer"
+    else:
+        result["summary"], result["dropped_fields"], result["error"] = \
+            parse_json(msg.content or "", WeatherSummary)
+
+
 def run_summarizer(model: str, client: OpenAI | None = None,
                    prompt_version: str = "v1", weather: dict | None = None) -> dict[str, Any]:
     """weather holds get_weather's backend and scenario; None uses the env vars."""
@@ -132,21 +154,47 @@ def run_summarizer(model: str, client: OpenAI | None = None,
             })
         result["tool_output"] = outputs[0] if len(outputs) == 1 else outputs
 
-        choice = _chat(client, model, messages, result["usage"])
-        msg = choice.message
-        result["finish_reason"] = choice.finish_reason
-        result["raw_text"] = msg.content
-        if choice.finish_reason == "length":
-            result["error"] = "truncated"
-            return result
-        if msg.tool_calls:
-            result["error"] = "no_final_answer"
-            return result
+        _read_answer(_chat(client, model, messages, result["usage"]), result)
+    except Exception as e:  # API or network failure is a recorded result
+        result["error"] = f"api_error: {type(e).__name__}: {e}"
+    finally:
+        result["latency_s"] = round(time.time() - start, 3)
+    return result
 
-        summary, dropped, error = parse_json(msg.content or "", WeatherSummary)
-        result["summary"] = summary
-        result["dropped_fields"] = dropped
-        result["error"] = error
+
+def _replay(first: dict[str, Any]) -> list[dict[str, Any]]:
+    """The first conversation, rebuilt from its record. The tool is not called again,
+    so the retry sees the same weather."""
+    outputs = first["tool_output"] if isinstance(first["tool_output"], list) else [first["tool_output"]]
+    name = TOOL_SPEC["function"]["name"]
+    calls = [{"id": f"call_{i}", "type": "function", "function": {"name": name, "arguments": args or "{}"}}
+             for i, args in enumerate(first["tool_args"])]
+    return [
+        {"role": "system", "content": load_prompt("summarizer", first["prompt_version"])},
+        {"role": "user", "content": USER_MESSAGE},
+        {"role": "assistant", "content": "", "tool_calls": calls},
+        *({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(o)} for c, o in zip(calls, outputs)),
+        {"role": "assistant", "content": clean_text(first["raw_text"])},
+    ]
+
+
+def retry_summarizer(first: dict[str, Any], codes: list[str],
+                     client: OpenAI | None = None) -> dict[str, Any]:
+    """Ask Agent 1 once more, giving it reason codes only. Never raises."""
+    result: dict[str, Any] = {
+        "raw_text": None,
+        "summary": None,
+        "dropped_fields": [],
+        "finish_reason": None,
+        "error": None,
+        "latency_s": None,
+        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+    }
+    start = time.time()
+    try:
+        messages = _replay(first) + [
+            {"role": "user", "content": RETRY_MESSAGE.format(codes=", ".join(codes))}]
+        _read_answer(_chat(client or make_client(), first["model"], messages, result["usage"]), result)
     except Exception as e:  # API or network failure is a recorded result
         result["error"] = f"api_error: {type(e).__name__}: {e}"
     finally:

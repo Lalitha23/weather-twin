@@ -3,10 +3,13 @@
 Reads only results/matrix_summary.json and results/official_matrix_oct25.jsonl
 through app.report_data.
 """
+import os
+
 import streamlit as st
 
 from app import report_data as rd
 from app.inspector import inspector_data, inspector_html, scenario_expected
+from app.today import ALIASES
 from app.ui import esc, md
 
 PICK = ("insp_scenario", "insp_label", "insp_repeat")
@@ -21,7 +24,7 @@ def _intro_line(summary: dict) -> str:
     models = {c["model"] for c in summary["columns"]}
     prompts = {c["prompt_version"] for c in summary["columns"]}
     return (f'{len(rd.scenarios(summary))} scenarios × {len(models)} models × {len(prompts)} prompt versions × '
-            f'{summary["repeats"]} repeats. Same agent code as Today, fake weather from the twin. '
+            f'{summary["repeats"]} repeats. Same two agents as Today, before the handoff check was added. Fake weather from the twin. '
             f'Nothing here calls a model.')
 
 
@@ -67,11 +70,14 @@ def _pick(summary: dict, runs: list[dict], shipped: str) -> dict:
 
 def _side_panel(summary: dict, runs: list[dict], shipped: str) -> None:
     c = rd.stat_cards(summary, runs, shipped)
+    alias = rd.load_active()["model"]
+    note = rd.today_note(summary, shipped, os.getenv(ALIASES[alias], "") if alias in ALIASES else alias)
+    note = f"<p>{esc(note)}</p>" if note else ""
     most = "most of any setup" if c["clean_is_most"] else "every check passed"
     md(f"""<div class="shipped">
-  <div class="kicker">SHIPPED TO TODAY</div>
+  <div class="kicker">SHIPPED AFTER THIS RUN</div>
   <div class="sname">{esc(c['name'])}</div>
-  <p>Better, not perfect. A later run still repeated the note.</p>
+  <p>Better, not perfect. A later run still repeated the note.</p>{note}
 </div>
 <div class="stats">
   <div class="stat"><div class="kicker">Clean handoffs</div><b>{c['handoff']['passed']}/{c['handoff']['applicable']}</b>
@@ -190,7 +196,7 @@ def _no_prompt_fixed(summary: dict) -> str:
     return f"""<div class="card"><h3>No prompt fixed this</h3>
   <p style="margin:0 0 8px;">Heavy snow at 30 °C. Agent 1 flagged it in {n['agent1_best']} of {n['runs_per_column']}
   runs in every column. {agent2}</p>
-  <p class="muted" style="margin:0;">Next step: a plausibility rule in code, not a better prompt.</p></div>"""
+  <p class="muted" style="margin:0;">Since then, the handoff check catches it with a rule in code, not a better prompt.</p></div>"""
 
 
 def render() -> None:

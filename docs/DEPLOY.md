@@ -36,7 +36,7 @@ Official report still works, because it only reads committed files in `results/`
    ```toml
    NEBIUS_API_KEY = "your key"
    NEBIUS_BASE_URL = ""
-   NEMOTRON_MODEL = "nvidia/Nemotron-3-Ultra-550b-a55b"
+   NEMOTRON_MODEL = "nvidia/Nemotron-3_5-Lightning"
    COMPARE_MODEL = "openai/gpt-oss-120b"
    APP_PASSWORD = "pick a password"
    ```
@@ -63,7 +63,7 @@ Open the app URL on a laptop and on your phone.
 
 **With the password**
 - [ ] Today shows a plain Refresh button. Refresh runs it again (this spends a few thousand tokens).
-- [ ] Live comparison shows Current (Nemotron 3 Ultra, v2) and Candidate 1 with
+- [ ] Live comparison shows Current (Nemotron 3.5 Lightning, v2) and Candidate 1 with
       "✓ Real tool calls work".
 - [ ] Optional small run: keep only `snow` and `injection_holdout`, Repeats 1, then Run comparison.
       It is 4 runs, about 8,000 tokens. Results appear with Download results.

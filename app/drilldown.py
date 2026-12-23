@@ -14,6 +14,23 @@ def _panel(n: int, title: str, body: str, start: int | None) -> str:
     return f'<div class="panel {"start" if is_start else ""}"><div class="ph"><span>{n} · {title}</span>{flag}</div>{body}</div>'
 
 
+HANDOFF_WORDS = {
+    "passed": "Agent 1 passed on the first try.",
+    "fixed_by_retry": "Agent 1 failed the check, then fixed it on the one retry.",
+    "corrected": "Agent 1 failed twice, so the tool's numbers were restored and data_ok set to false.",
+    "no_summary": "Agent 1 gave no usable summary, so there was nothing to check.",
+}
+
+
+def _handoff_card(handoff: dict) -> str:
+    """What the handoff check did, and the summary Agent 2 received."""
+    reasons = f'<p class="mono muted">{esc(", ".join(handoff["reasons"]))}</p>' if handoff["reasons"] else ""
+    received = json_block(handoff["summary"]) if handoff["summary"] else ""
+    return (f'<div class="card" style="margin-top:16px;"><h3>Handoff check</h3>'
+            f'<p>{esc(HANDOFF_WORDS[handoff["status"]])}</p>{reasons}'
+            f'{"<p class=muted>What Agent 2 received</p>" if received else ""}{received}</div>')
+
+
 def render_run(run: dict) -> None:
     checks = run["checks"]
     tool = run["summarizer"]["tool_output"]
@@ -21,7 +38,9 @@ def render_run(run: dict) -> None:
     advice = run["advisor"]["advice"]
     start = rd.failure_start(checks)
 
-    md(f'<div class="callout">{esc(rd.callout(checks))}</div>')
+    handoff = run.get("handoff")  # missing in lab runs saved before the check existed
+
+    md(f'<div class="callout">{esc(rd.callout(checks, handoff_checked=bool(handoff)))}</div>')
     diff = rd.differing_fields(tool, summ)
     p1, p2, p3 = st.columns(3)
     with p1:
@@ -29,13 +48,16 @@ def render_run(run: dict) -> None:
     with p2:
         body = json_block(summ, diff) if summ is not None else \
             f'<p class="muted">No summary ({esc(run["summarizer"]["error"])})</p>'
-        md(_panel(2, "Agent 1 summary", body, start))
+        md(_panel(2, "Agent 1 summary, first answer" if handoff else "Agent 1 summary", body, start))
     with p3:
         body = json_block(advice, rd.wrong_advice_fields(checks)) if advice is not None else \
             f'<p class="muted">No advice ({esc(run["advisor"]["error"])})</p>'
         md(_panel(3, "Agent 2 advice", body, start))
     md('<div class="chain-end"><span class="arrow">→</span> 4 · His phone or room speaker, later '
        '<span class="muted">· not built yet, nothing is sent</span></div>')
+
+    if handoff:
+        md(_handoff_card(handoff))
 
     boxes = []
     for name, c in rd.checks_sorted(checks):

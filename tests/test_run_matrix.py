@@ -21,7 +21,7 @@ def run_main(monkeypatch, *args):
     rm.main()
 
 
-def fake_run_one(model, scenario, prompt, client):
+def fake_run_one(model, scenario, prompt, client, check_handoff=True):
     return {"scenario": scenario, "model": model, "prompt_version": prompt,
             "summarizer": {"summary": None, "tool_output": {}, "error": "no_tool_call",
                            "usage": {"total_tokens": 10}, "latency_s": 1.0},
@@ -64,3 +64,12 @@ def test_official_force_rescores_official_files(results, monkeypatch):
     committed = json.loads((OFFICIAL_RUNS.parent / "matrix_summary.json").read_text())
     assert sum(t["runs"] for t in summary["totals"]) == 132
     assert [t["checks"] for t in summary["totals"]] == [t["checks"] for t in committed["totals"]]
+
+
+def test_official_rescore_keeps_labels_after_the_alias_moves(results, monkeypatch):
+    for name in rm.OFFICIAL:
+        shutil.copy(OFFICIAL_RUNS.parent / name, results / name)
+    monkeypatch.setenv("NEMOTRON_MODEL", "nvidia/some-newer-model")
+    before = json.loads((results / "matrix_summary.json").read_text())["columns"]
+    run_main(monkeypatch, "--rescore", "--official", "--force")
+    assert json.loads((results / "matrix_summary.json").read_text())["columns"] == before
