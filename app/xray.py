@@ -43,6 +43,20 @@ def hero_html(r: dict, location: dict, condition_word: str) -> str:
 </div>"""
 
 
+def _handoff_status(r: dict) -> str | None:
+    """None for saved runs made before the handoff check existed."""
+    return (r.get("handoff") or {}).get("status")
+
+
+def _handoff_warning(r: dict) -> str:
+    """One line when the handoff check had to step in."""
+    if _handoff_status(r) not in ("fixed_by_retry", "corrected"):
+        return ""
+    if any(code.split(":")[0] in ("changed", "dropped", "invented") for code in r["handoff"]["reasons"]):
+        return "Agent 1 got a number wrong. It was fixed before Agent 2 saw it."
+    return "The weather data looks wrong or incomplete. Agent 1 missed that, so the handoff check flagged it."
+
+
 def answer_card(r: dict) -> str:
     a = r["advice"]
     line1, line2 = answer.answer_lines(a)
@@ -51,6 +65,9 @@ def answer_card(r: dict) -> str:
         warnings.append('<span class="xr-warn-pill">Not confident</span>')
     if r["numbers"]["result"] == "fail":
         warnings.append('<div class="xr-warn">Agent 1 reported different numbers than the tool</div>')
+    stepped_in = _handoff_warning(r)
+    if stepped_in:
+        warnings.append(f'<div class="xr-warn">{escape(stepped_in)}</div>')
     badge = _badge(answer.rules_badge(r["tool"], a))
     return f"""<section class="ans-card" aria-label="The answer">
   <div class="ans-label">THE ANSWER</div>
@@ -76,6 +93,9 @@ def _arrow(chip: str) -> str:
 
 
 def _numbers_chip(r: dict) -> str:
+    stepped_in = {"fixed_by_retry": "fixed on retry", "corrected": "corrected"}.get(_handoff_status(r))
+    if stepped_in:
+        return _chip("mismatch", stepped_in)
     result = r["numbers"]["result"]
     if result == "pass":
         return _chip("match", "✓ numbers match")
@@ -114,7 +134,7 @@ def _agent1_box(r: dict) -> str:
     flagged = bool(changed) or r["numbers"]["result"] == "fail"
     data_ok = "data ok" if summary.get("data_ok") else "data not ok"
     return f"""<div class="xr-box{' changed' if flagged else ''}">
-  <div class="xr-kicker">Agent 1 handed over</div>
+  <div class="xr-kicker">{"Agent 2 saw" if _handoff_status(r) else "Agent 1 handed over"}</div>
   <div class="xr-main">{value("temperature_c", " °C")} · {value("rain_chance_pct", "%", "rain ")}</div>
   <div class="xr-under{'' if summary.get('data_ok') else ' warn'}">{data_ok}</div>
 </div>"""
@@ -138,12 +158,16 @@ def _field_list(title: str, data: dict) -> str:
 
 def chain_html(r: dict, condition_word: str) -> str:
     """How this answer was made: three boxes with the two checks on the arrows, then All fields."""
-    fields = (_field_list("Weather data · get_weather", r["tool"]) + _field_list("Agent 1 summary", r["summary"])
+    fields = (_field_list("Weather data · get_weather", r["tool"]) + _field_list("Checked summary" if _handoff_status(r) else "Agent 1 summary", r["summary"])
               + _field_list("Agent 2 advice", r["advice"]))
+    handoff = ""
+    if _handoff_status(r):
+        reasons = ", ".join(r["handoff"]["reasons"]) or "no problems found"
+        handoff = f'<p class="xr-under" style="margin:12px 0 0;">Handoff check: {escape(reasons)}. Agent 1\'s notes are never passed on.</p>'
     return f"""<div class="xr-chain">
   <div class="xr-chain-title">How this answer was made</div>
   <div class="xr-row">{_weather_box(r, condition_word)}{_arrow(_numbers_chip(r))}{_agent1_box(r)}{_arrow(_rules_chip(r))}{_agent2_box(r)}</div>
-  <details class="xr-all"><summary>All fields</summary><div class="xr-fields">{fields}</div></details>
+  <details class="xr-all"><summary>All fields</summary><div class="xr-fields">{fields}</div>{handoff}</details>
 </div>"""
 
 

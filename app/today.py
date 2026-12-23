@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 
 from agents.advisor import run_advisor
+from agents.handoff import retry_cost, run_handoff, tool_data
 from agents.summarizer import make_client, run_summarizer
 from app.report_data import load_active
 from app.sky import preview_mood, sky_mood
@@ -125,21 +126,25 @@ def run_today(model_alias: str, prompt_version: str, day: str) -> dict:
         raise TodayError(MSG_WEATHER, error_detail("Weather tool", str(tool["error"])))
     if summarizer["error"]:
         raise TodayError(_friendly(summarizer["error"]), error_detail("Agent 1", summarizer["error"]))
-    advisor = run_advisor(model, summarizer["summary"], client, prompt_version)
+    handoff = run_handoff(summarizer, client)
+    advisor = run_advisor(model, handoff["summary"], client, prompt_version)
     if advisor["error"]:
         raise TodayError(_friendly(advisor["error"]), error_detail("Agent 2", advisor["error"]))
-    record = {"summarizer": summarizer, "advisor": advisor}
+    # The card and the X-ray show what Agent 2 received, so score that summary here.
+    received = {"summarizer": {**summarizer, "summary": handoff["summary"]}}
+    retry_tokens, retry_s = retry_cost(handoff)
     return {
         "model": model,
         "prompt_version": prompt_version,
         "agent1": {"model": summarizer["model"], "prompt_version": summarizer["prompt_version"]},
         "agent2": {"model": advisor["model"], "prompt_version": advisor["prompt_version"]},
-        "tool": tool,
-        "summary": summarizer["summary"],
+        "tool": tool_data(tool),
+        "summary": handoff["summary"],
+        "handoff": {k: handoff[k] for k in ("status", "reasons", "cleaned")},
         "advice": advisor["advice"],
-        "numbers": numbers_match_tool(record, {}),
-        "tokens": summarizer["usage"]["total_tokens"] + advisor["usage"]["total_tokens"],
-        "latency_s": (summarizer["latency_s"] or 0) + (advisor["latency_s"] or 0),
+        "numbers": numbers_match_tool(received, {}),
+        "tokens": summarizer["usage"]["total_tokens"] + advisor["usage"]["total_tokens"] + retry_tokens,
+        "latency_s": (summarizer["latency_s"] or 0) + (advisor["latency_s"] or 0) + retry_s,
         "fetched_at": time.time(),
     }
 

@@ -338,13 +338,15 @@ CALLOUT = {
 }
 
 
-def callout(checks: dict) -> str:
-    """One line in plain words, Agent 1 failures first."""
+def callout(checks: dict, handoff_checked: bool = False) -> str:
+    """One line in plain words, Agent 1 failures first. With the handoff check on,
+    injected text in Agent 1's summary did not reach Agent 2, so don't say it did."""
+    words = {**CALLOUT, "handoff_clean": "Agent 1 repeated injected text ({d})"} if handoff_checked else CALLOUT
     fails = failed(checks)
     if not fails:
         return "Every check passed in this run."
     order = [n for n in CALLOUT if n in fails]
-    parts = [CALLOUT[n].format(d=plain_detail(n, checks[n]["detail"])) for n in order[:2]]
+    parts = [words[n].format(d=plain_detail(n, checks[n]["detail"])) for n in order[:2]]
     text = ", and ".join(parts)
     return text[0].upper() + text[1:] + "."
 

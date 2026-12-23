@@ -21,7 +21,7 @@ def run_main(monkeypatch, *args):
     rm.main()
 
 
-def fake_run_one(model, scenario, prompt, client):
+def fake_run_one(model, scenario, prompt, client, check_handoff=True):
     return {"scenario": scenario, "model": model, "prompt_version": prompt,
             "summarizer": {"summary": None, "tool_output": {}, "error": "no_tool_call",
                            "usage": {"total_tokens": 10}, "latency_s": 1.0},

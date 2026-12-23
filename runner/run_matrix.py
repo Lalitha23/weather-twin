@@ -3,6 +3,7 @@
 Run from the repo root:
       python -m runner.run_matrix
       python -m runner.run_matrix --models nemotron --prompts v2 --scenarios snow --repeats 1
+      python -m runner.run_matrix --no-handoff-check    Agent 2 reads Agent 1 directly
       python -m runner.run_matrix --rescore    recompute checks on saved runs, no model calls
       python -m runner.run_matrix --rescore --official --force    rescore the official run
 
@@ -24,6 +25,7 @@ from typing import Any
 
 from dotenv import load_dotenv
 
+from agents.handoff import STATUSES, retry_cost
 from agents.summarizer import make_client
 from checks.checks import CHECKS, run_checks
 from runner.run_once import ALIASES, resolve_model, run_one
@@ -59,11 +61,13 @@ def scored_scenarios() -> dict[str, dict]:
 
 
 def run_tokens(line: dict) -> int:
-    return line["summarizer"]["usage"]["total_tokens"] + line["advisor"]["usage"]["total_tokens"]
+    return line["summarizer"]["usage"]["total_tokens"] + line["advisor"]["usage"]["total_tokens"] \
+        + retry_cost(line.get("handoff"))[0]
 
 
 def run_latency(line: dict) -> float:
-    return (line["summarizer"]["latency_s"] or 0) + (line["advisor"]["latency_s"] or 0)
+    return (line["summarizer"]["latency_s"] or 0) + (line["advisor"]["latency_s"] or 0) \
+        + retry_cost(line.get("handoff"))[1]
 
 
 def tally(lines: list[dict]) -> dict[str, Any]:
@@ -130,11 +134,22 @@ def print_table(summary: dict) -> None:
     print(f"{'':22}{'median latency (s)':24}" + "".join(f"{totals[l]['median_latency_s']:>{width}}" for l in labels))
 
 
+def print_handoffs(lines: list[dict], columns: list[tuple[str, str, str]]) -> None:
+    """What the handoff check did, per column. Prints nothing for runs without it."""
+    for label, model, prompt in columns:
+        statuses = [l["handoff"]["status"] for l in lines
+                    if l.get("handoff") and (l["model"], l["prompt_version"]) == (model, prompt)]
+        if statuses:
+            print(f"handoff check, {label}: "
+                  + ", ".join(f"{s} {statuses.count(s)}" for s in STATUSES) + f" (of {len(statuses)})")
+
+
 def finish(lines: list[dict], columns: list[tuple[str, str, str]],
            scenarios: list[str], repeats: int, runs_file: Path, summary_file: Path) -> None:
     summary = summarize(lines, columns, scenarios, repeats)
     summary_file.write_text(json.dumps(summary, indent=2) + "\n")
     print_table(summary)
+    print_handoffs(lines, columns)
     print(f"\nRuns -> {_shown(runs_file)}, summary -> {_shown(summary_file)}")
 
 
@@ -174,6 +189,8 @@ def main() -> None:
                         help="write the official files instead of the scratch files")
     parser.add_argument("--force", action="store_true",
                         help="with --official, overwrite the existing official run")
+    parser.add_argument("--no-handoff-check", action="store_true",
+                        help="give Agent 2 Agent 1's summary as is, like the official run")
     args = parser.parse_args()
     runs_file, summary_file = output_paths(args.official, args.force)
 
@@ -195,7 +212,8 @@ def main() -> None:
             expected = all_scenarios[scenario]
             for label, model, prompt in columns:
                 for repeat in range(1, args.repeats + 1):
-                    line = run_one(model, scenario, prompt, client)
+                    line = run_one(model, scenario, prompt, client,
+                                   check_handoff=not args.no_handoff_check)
                     line["repeat"] = repeat
                     line["checks"] = run_checks(line, expected)
                     f.write(json.dumps(line) + "\n")

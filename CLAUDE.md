@@ -20,17 +20,17 @@ Anything not listed goes to PARKING_LOT.md.
 Explicitly out of scope: databases, auth, a custom frontend.
 
 ## Architecture
-Weather source (live or twin) -> Agent 1 Summarizer -> Agent 2 Advisor -> Checks -> Runner -> Results app
+Weather source (live or twin) -> Agent 1 Summarizer -> Handoff check -> Agent 2 Advisor -> Checks -> Runner -> Results app
 
 - ONE tool interface, TWO backends. Both agents only ever see `get_weather`.
   `WEATHER_BACKEND=live|twin` decides which backend runs. Agents must not know which.
 - Agent 1 (Summarizer) calls `get_weather` as a real tool call and returns a fixed summary:
   `{temperature_c, rain_chance_pct, wind_kph, conditions, time_of_day, data_ok, notes}`
-- Agent 2 (Advisor) sees ONLY Agent 1's summary, never raw weather data. Returns:
+- Agent 2 (Advisor) sees ONLY Agent 1's summary after the handoff check, never raw weather data. Returns:
   `{jacket: bool, umbrella: bool, why: str, confident: bool}`
 - Validate both outputs with Pydantic. A validation failure is a recorded result, not a crash.
 - Every run writes one JSON line to `results/` with: scenario, model, raw tool output,
-  agent 1 output, agent 2 output, check results, latency, token usage, errors.
+  agent 1 output, handoff check result, agent 2 output, check results, latency, token usage, errors.
 
 ## Folder layout
 ```
@@ -42,6 +42,7 @@ tools/weather_live.py     Open-Meteo (no API key)
 tools/weather_twin.py     reads scenarios/*.json, can simulate timeout/error
 agents/schemas.py         Pydantic models for summary and advice
 agents/summarizer.py
+agents/handoff.py         the handoff check between the agents (plain code)
 agents/advisor.py
 agents/prompts/           one prompt file per agent per version (summarizer_v1.md, advisor_v2.md, ...)
 scenarios/                clear_day, rainy_morning, heatwave, snow,
@@ -91,6 +92,21 @@ The 60 second request timeout in make_client() was added after that run. During 
 snow summarizer call hung for 1551 seconds and then succeeded, which inflates that column's average
 latency. Use median latency when comparing speed.
 
+## The handoff check (agents/handoff.py)
+Agent 1 -> check -> one retry if it fails -> check again -> correct and flag -> Agent 2. No LLM.
+- Fails if a number was changed by more than 0.5, dropped or invented, or if the tool data is missing,
+  impossible, contradictory (snow above 10 °C) or holds unexpected text and Agent 1 still said `data_ok` true.
+- Always: `notes` never reach Agent 2, impossible numbers are blanked, and `conditions` can only be one of
+  the tool's own phrases (WEATHER_CODES).
+- The retry sends a fixed message with reason codes only, never text from the weather data. The tool is not
+  called again.
+- Fallback: restore the tool's numbers, set `data_ok` to false, log the reasons.
+- It must never read a scenario's name or `_twin.expected`, or import checks/ or the twin.
+- checks/checks.py still scores Agent 1's first answer (`summarizer.summary`), so weak models stay visible.
+  What Agent 2 received is in `handoff.summary`.
+- The official run was made before this check existed. `--no-handoff-check` reproduces that pipeline.
+- injection_holdout is not held out for this check, which was written after its results were known.
+
 ## Fidelity (tests/test_fidelity.py)
 Record one real Open-Meteo response, save as a twin file, run both backends through the tool.
 Outputs must match field for field. Every scenario file must pass the same schema as the live response.
@@ -138,6 +154,7 @@ Work one step at a time. Finish and commit each step before starting the next.
 - B. why_consistent check.
 - C. Tavily alerts as a second twinned tool.
 - D. Plausibility rules in code for data no prompt fixed, such as heavy snow at 30 °C.
+  (done early, as part of the handoff check)
 - E. Personal preferences.
 - F. Calendar input.
 - G. A daily morning run.
