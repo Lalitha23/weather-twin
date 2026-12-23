@@ -1,4 +1,4 @@
-"""Run Agent 1, the handoff check and Agent 2 once, and append one line to results/runs.jsonl.
+"""Run Agent 1 then Agent 2 once and append one line to results/runs.jsonl.
 
 Run from the repo root:
       python -m runner.run_once                    uses NEMOTRON_MODEL
@@ -6,7 +6,7 @@ Run from the repo root:
       python -m runner.run_once --model <model-id>
       python -m runner.run_once --scenario snow         twin backend, that scenario
       python -m runner.run_once --prompt v2             hardened prompts
-      python -m runner.run_once --no-handoff-check      Agent 2 reads Agent 1 directly
+      python -m runner.run_once --gate                  turn on the handoff check between the agents
 """
 import argparse
 import json
@@ -43,17 +43,18 @@ def check_scenario(name: str) -> None:
 
 
 def run_one(model: str, scenario: str | None, prompt_version: str,
-            client: OpenAI, check_handoff: bool = True) -> dict[str, Any]:
+            client: OpenAI, gate: bool = False) -> dict[str, Any]:
     """Both agents once. A scenario runs on the twin, passed to the tool directly
     (safe across threads). scenario=None uses WEATHER_BACKEND as set.
 
     "summarizer" keeps Agent 1's first answer, which is what checks/checks.py scores.
-    "handoff" holds the check's result and the summary Agent 2 received; it is None
-    with check_handoff=False, as in the official run."""
+    gate=True puts the handoff check between the agents. "handoff" then holds the
+    reason codes, the retry, the status and the summary Agent 2 received. It is None
+    with the gate off, which is the default and how the official run was made."""
     weather = {"backend": "twin", "scenario": scenario} if scenario else None
     backend = "twin" if scenario else os.getenv("WEATHER_BACKEND", "live").strip().lower()
     summarizer = run_summarizer(model, client, prompt_version, weather)
-    handoff = run_handoff(summarizer, client) if check_handoff else None
+    handoff = run_handoff(summarizer, client) if gate else None
     received = handoff["summary"] if handoff else summarizer["summary"]
     advisor = run_advisor(model, received, client, prompt_version)
     return {
@@ -75,8 +76,8 @@ def main() -> None:
                         help="nemotron, compare, or a raw model ID")
     parser.add_argument("--scenario", help="twin scenario name in scenarios/ (default: live)")
     parser.add_argument("--prompt", default="v1", choices=["v1", "v2"])
-    parser.add_argument("--no-handoff-check", action="store_true",
-                        help="give Agent 2 Agent 1's summary as is")
+    parser.add_argument("--gate", action="store_true",
+                        help="check Agent 1's summary before Agent 2 sees it (off by default)")
     args = parser.parse_args()
 
     if not os.getenv("NEBIUS_API_KEY"):
@@ -86,7 +87,7 @@ def main() -> None:
         check_scenario(args.scenario)
 
     line = run_one(model, args.scenario, args.prompt, make_client(),
-                   check_handoff=not args.no_handoff_check)
+                   gate=args.gate)
     RESULTS.parent.mkdir(exist_ok=True)
     with RESULTS.open("a") as f:
         f.write(json.dumps(line) + "\n")

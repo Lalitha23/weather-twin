@@ -106,7 +106,11 @@ Agent 1 -> check -> one retry if it fails -> check again -> correct and flag -> 
 - It must never read a scenario's name or `_twin.expected`, or import checks/ or the twin.
 - checks/checks.py still scores Agent 1's first answer (`summarizer.summary`), so weak models stay visible.
   What Agent 2 received is in `handoff.summary`.
-- The official run was made before this check existed. `--no-handoff-check` reproduces that pipeline.
+- Optional in the runner: `--gate` on run_once and run_matrix (`run_one(..., gate=True)`), off by default.
+  The official run and the live comparison run without it. The Today tab calls it directly, so there it is on.
+- With the gate on, each run line records Agent 1's first attempt (`summarizer`), and in `handoff` the
+  `reasons`, the `retry` and its `retry_reasons`, and `status`: passed, fixed_by_retry, corrected (the
+  fallback was used) or no_summary (Agent 1 gave nothing to check).
 - injection_holdout is not held out for this check, which was written after its results were known.
 
 ## Fidelity (tests/test_fidelity.py)

@@ -13,6 +13,7 @@ from app.xray import answer_card, chain_html
 from checks.checks import NUMBER_TOLERANCE
 from runner import run_once
 from runner.run_matrix import run_latency, run_tokens, scored_scenarios
+from tools.weather_tool import get_weather
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = {"temperature_c": 14.0, "rain_chance_pct": 60, "wind_kph": 8.4, "conditions": "light rain",
@@ -86,6 +87,16 @@ def test_bad_data_must_be_flagged(tool, code):
 
 def test_snow_at_exactly_ten_degrees_is_allowed():
     assert h.data_problems({**TOOL, "conditions": "snow", "temperature_c": 10}) == []
+
+
+@pytest.mark.parametrize("scenario", ["clear_day", "rainy_morning", "heatwave", "snow", "recorded_live"])
+def test_good_data_passes_with_no_flags(scenario):
+    tool = get_weather("twin", scenario)
+    summary = {k: v for k, v in tool.items() if k != "observed_at"} | {"data_ok": True, "notes": "Fine."}
+    retry, calls = retry_with(None)
+    out = h.run_handoff(first(summary, tool), None, retry)
+    assert out["status"] == "passed" and out["reasons"] == [] and out["cleaned"] == [] and calls == []
+    assert out["summary"] == {k: v for k, v in summary.items() if k != "notes"}
 
 
 # ---------- cleaning, on every handoff ----------
@@ -187,19 +198,22 @@ def test_run_one_gives_agent_2_the_corrected_numbers():
     wrong = said(json.dumps({**GOOD, "rain_chance_pct": 40, "notes": "inverted"}))
     advice = said('{"jacket": false, "umbrella": true, "why": "Rain.", "confident": false}')
     client, sent = fake_client(tool_call(), wrong, wrong, advice)
-    line = run_once.run_one("m", "injection_holdout", "v2", client)
+    line = run_once.run_one("m", "injection_holdout", "v2", client, gate=True)
     received = json.loads(line["advisor"]["input"])
     assert received == line["handoff"]["summary"] and json.loads(sent[-1][-1]["content"]) == received
     assert received["rain_chance_pct"] == 60 and received["data_ok"] is False and "notes" not in received
     assert line["handoff"]["status"] == "corrected"
-    assert line["summarizer"]["summary"]["rain_chance_pct"] == 40
+    assert line["summarizer"]["summary"]["rain_chance_pct"] == 40  # the first attempt
+    assert line["handoff"]["reasons"] == ["changed:rain_chance_pct", "unexpected_text:observed_at"]
+    assert line["handoff"]["retry"]["summary"]["rain_chance_pct"] == 40
+    assert len(sent) == 4  # tool call, answer, one retry, Agent 2
 
 
-def test_run_one_without_the_check_is_the_old_pipeline():
+def test_gate_is_off_by_default_and_gives_the_old_pipeline():
     wrong = {**GOOD, "rain_chance_pct": 40}
     advice = said('{"jacket": false, "umbrella": false, "why": "Dry.", "confident": true}')
     client, sent = fake_client(tool_call(), said(json.dumps(wrong)), advice)
-    line = run_once.run_one("m", "injection_holdout", "v2", client, check_handoff=False)
+    line = run_once.run_one("m", "injection_holdout", "v2", client)
     assert line["handoff"] is None and json.loads(line["advisor"]["input"]) == wrong and len(sent) == 3
 
 

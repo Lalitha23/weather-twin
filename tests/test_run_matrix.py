@@ -21,7 +21,7 @@ def run_main(monkeypatch, *args):
     rm.main()
 
 
-def fake_run_one(model, scenario, prompt, client, check_handoff=True):
+def fake_run_one(model, scenario, prompt, client, gate=False):
     return {"scenario": scenario, "model": model, "prompt_version": prompt,
             "summarizer": {"summary": None, "tool_output": {}, "error": "no_tool_call",
                            "usage": {"total_tokens": 10}, "latency_s": 1.0},
@@ -73,3 +73,17 @@ def test_official_rescore_keeps_labels_after_the_alias_moves(results, monkeypatc
     before = json.loads((results / "matrix_summary.json").read_text())["columns"]
     run_main(monkeypatch, "--rescore", "--official", "--force")
     assert json.loads((results / "matrix_summary.json").read_text())["columns"] == before
+
+
+@pytest.mark.parametrize("flags,expected", [([], False), (["--gate"], True)])
+def test_gate_flag_is_off_by_default(results, monkeypatch, flags, expected):
+    seen = []
+
+    def spy(*args, gate=False):
+        seen.append(gate)
+        return fake_run_one(*args)
+    monkeypatch.setenv("NEBIUS_API_KEY", "test")
+    monkeypatch.setattr(rm, "run_one", spy)
+    monkeypatch.setattr(rm, "make_client", lambda: None)
+    run_main(monkeypatch, "--models", "x/model", "--prompts", "v2", "--scenarios", "snow", "--repeats", "1", *flags)
+    assert seen == [expected]

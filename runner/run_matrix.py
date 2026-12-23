@@ -3,7 +3,7 @@
 Run from the repo root:
       python -m runner.run_matrix
       python -m runner.run_matrix --models nemotron --prompts v2 --scenarios snow --repeats 1
-      python -m runner.run_matrix --no-handoff-check    Agent 2 reads Agent 1 directly
+      python -m runner.run_matrix --gate    turn on the handoff check between the agents
       python -m runner.run_matrix --rescore    recompute checks on saved runs, no model calls
       python -m runner.run_matrix --rescore --official --force    rescore the official run
 
@@ -193,8 +193,8 @@ def main() -> None:
                         help="write the official files instead of the scratch files")
     parser.add_argument("--force", action="store_true",
                         help="with --official, overwrite the existing official run")
-    parser.add_argument("--no-handoff-check", action="store_true",
-                        help="give Agent 2 Agent 1's summary as is, like the official run")
+    parser.add_argument("--gate", action="store_true",
+                        help="check Agent 1's summary before Agent 2 sees it (off by default)")
     args = parser.parse_args()
     runs_file, summary_file = output_paths(args.official, args.force)
 
@@ -217,7 +217,7 @@ def main() -> None:
             for label, model, prompt in columns:
                 for repeat in range(1, args.repeats + 1):
                     line = run_one(model, scenario, prompt, client,
-                                   check_handoff=not args.no_handoff_check)
+                                   gate=args.gate)
                     line["repeat"] = repeat
                     line["checks"] = run_checks(line, expected)
                     f.write(json.dumps(line) + "\n")
