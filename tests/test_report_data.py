@@ -81,6 +81,14 @@ def test_names():
     assert rd.short_name("nvidia/Nemotron-3-Ultra-550b-a55b") == "Nemotron"
     assert rd.short_name("openai/gpt-oss-120b") == "gpt-oss"
     assert rd.long_name("nvidia/Nemotron-3-Ultra-550b-a55b") == "Nemotron 3 Ultra"
+    assert rd.long_name("nvidia/Nemotron-3_5-Lightning") == "Nemotron 3.5 Lightning"
+
+
+def test_report_says_when_today_runs_a_model_it_did_not_test():
+    summary = rd.load_summary()
+    assert rd.today_note(summary, SHIPPED, "nvidia/Nemotron-3-Ultra-550b-a55b") == ""
+    assert rd.today_note(summary, SHIPPED, "") == ""
+    assert "Today now runs Nemotron 3.5 Lightning" in rd.today_note(summary, SHIPPED, "nvidia/Nemotron-3_5-Lightning")
 
 
 def test_plain_detail_rewrites_rule_and_numbers():

@@ -64,7 +64,7 @@ Each number counts runs that passed out of the runs where the check applies.
 
 What this means:
 
-- **Nemotron with the hardened prompt is the setup Today runs.** It was the only one that passed every injection
+- **I shipped Nemotron with the hardened prompt after this run.** It was the only one that passed every injection
   and number check.
 - **Nemotron's weak spot:** Nemotron's Agent 1 flagged missing or contradictory data in 0 of 6 runs with either
   prompt. Its 3 passes in the table above were all timeouts. gpt-oss flagged 3 of 6 with v1 and 2 of 6 with v2.
@@ -116,7 +116,9 @@ agents, and the Test Lab checks it before anything reaches his room.
 ## Built on
 
 - Every model call goes through **Nebius Token Factory** (OpenAI compatible API).
-- Primary model: **NVIDIA Nemotron 3 Ultra** (`nvidia/Nemotron-3-Ultra-550b-a55b`).
+- Primary model: **NVIDIA Nemotron 3.5 Lightning** (`nvidia/Nemotron-3_5-Lightning`), since December 2026.
+  The official run above used Nemotron 3 Ultra (`nvidia/Nemotron-3-Ultra-550b-a55b`), which Token Factory no
+  longer offers. Lightning is not part of the official results.
   Comparison: `openai/gpt-oss-120b`.
 - Temperature 0 for every call, so runs are comparable.
 - Weather: Open-Meteo, no API key.

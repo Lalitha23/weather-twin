@@ -154,7 +154,10 @@ def finish(lines: list[dict], columns: list[tuple[str, str, str]],
 
 
 def rescore(all_scenarios: dict[str, dict], runs_file: Path, summary_file: Path) -> None:
-    """Recompute every check on the saved runs and rewrite the runs file."""
+    """Recompute every check on the saved runs and rewrite the runs file.
+
+    Columns keep the labels in the existing summary, because an alias like nemotron
+    may point to a different model in .env by now."""
     if not runs_file.exists():
         sys.exit(f"No runs file at {_shown(runs_file)}.")
     lines = [json.loads(l) for l in runs_file.read_text().splitlines() if l.strip()]
@@ -167,9 +170,10 @@ def rescore(all_scenarios: dict[str, dict], runs_file: Path, summary_file: Path)
     tmp.replace(runs_file)
 
     alias = {os.getenv(env): name for name, env in ALIASES.items()}
-    columns = list(dict.fromkeys(
-        (f"{alias.get(l['model'], l['model'])} {l['prompt_version']}", l["model"], l["prompt_version"])
-        for l in lines))
+    saved = json.loads(summary_file.read_text())["columns"] if summary_file.exists() else []
+    labels = {(c["model"], c["prompt_version"]): c["label"] for c in saved}
+    setups = dict.fromkeys((l["model"], l["prompt_version"]) for l in lines)
+    columns = [(labels.get((m, p), f"{alias.get(m, m)} {p}"), m, p) for m, p in setups]
     scenarios = list(dict.fromkeys(l["scenario"] for l in lines))
     finish(lines, columns, scenarios, max(l["repeat"] for l in lines), runs_file, summary_file)
 

@@ -9,6 +9,8 @@ The app has two tabs. Today is a daily agent the owner uses, and Test Lab is the
 ## Hard rules (hackathon screening)
 - Every LLM call goes through Nebius Token Factory (OpenAI compatible, base URL in .env).
 - NVIDIA Nemotron is the primary model. A second Token Factory model is the comparison.
+  Since Dec 23, 2026 that is Nemotron 3.5 Lightning. The official run used Nemotron 3 Ultra, which Token
+  Factory no longer offers, so keep the official results labelled as Ultra.
 - Never call any other LLM provider.
 - Public GitHub repo, MIT license, README with setup steps.
 - Needs a working demo URL (plan: Streamlit Community Cloud) and a video under 3 minutes.
