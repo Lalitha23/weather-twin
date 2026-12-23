@@ -122,6 +122,8 @@ Agent 1 -> check -> one retry if it fails -> check again -> correct and flag -> 
   missing_rain, snow_1c (good data, must not be flagged) and wrong_source (the source's rain number is
   believable but wrong; the check is expected to miss it). `expected.truth` holds the real value. They were
   committed before any run on them, and may not be changed after seeing results.
+- results/gate_test.jsonl (192 runs, off and on) was made with Agent 2's limit at 2,000 tokens. The limit is now
+  4,000 (agents/advisor.py), and the repeat goes to results/gate_test_4000.jsonl. A run with no answer is a failure.
 
 ## Fidelity (tests/test_fidelity.py)
 Record one real Open-Meteo response, save as a twin file, run both backends through the tool.

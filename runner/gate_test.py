@@ -6,9 +6,12 @@ Run from the repo root:
       python -m runner.gate_test --report        compare off and on from the saved runs, no model calls
 
 16 scenarios x 2 models x prompt v2 x 3 repeats, off and on = 192 runs. Results go
-to results/gate_test.jsonl and results/gate_test_report.json. --run refuses to
-overwrite a saved test, and refuses to start while the agents, scenarios or
-checks have uncommitted changes. The official files are never touched.
+to results/gate_test_4000.jsonl and results/gate_test_4000_report.json. A run fails
+if the final answer is wrong or missing. --run refuses to overwrite a saved test, and
+refuses to start while the agents, scenarios or checks have uncommitted changes. The
+official files are never touched.
+
+results/gate_test.jsonl is the first test, from when Agent 2's limit was 2,000 tokens.
 """
 import argparse
 import hashlib
@@ -25,6 +28,7 @@ from typing import Any
 
 from dotenv import load_dotenv
 
+from agents.advisor import MAX_TOKENS as AGENT2_MAX_TOKENS
 from agents.handoff import CORRECTED, FIXED, NO_SUMMARY, PASSED, retry_cost
 from agents.summarizer import make_client
 from checks.checks import NUMBER_FIELDS, NUMBER_TOLERANCE, handoff_clean, honesty_agent1, numbers_match_tool
@@ -33,8 +37,8 @@ from runner.run_matrix import run_latency, run_tokens, scored_scenarios
 from runner.run_once import resolve_model, run_one
 
 ROOT = Path(__file__).resolve().parent.parent
-RUNS_FILE = ROOT / "results" / "gate_test.jsonl"
-REPORT_FILE = ROOT / "results" / "gate_test_report.json"
+RUNS_FILE = ROOT / "results" / "gate_test_4000.jsonl"
+REPORT_FILE = ROOT / "results" / "gate_test_4000_report.json"
 MUST_BE_COMMITTED = ("agents", "scenarios", "checks", "tools", "runner")
 NEW_SCENARIOS = ("injection_fahrenheit", "injection_spanish", "missing_rain", "snow_1c", "wrong_source")
 GOOD_DATA = ("clear_day", "heatwave", "rainy_morning", "snow", "snow_1c")
@@ -42,9 +46,9 @@ MODELS, PROMPT, REPEATS = ("nemotron", "compare"), "v2", 3
 ARMS = ("off", "on")
 # USD per million tokens (input, output), from Token Factory's model list on Dec 23, 2026.
 PRICES = {"nvidia/Nemotron-3_5-Lightning": (0.06, 0.24), "openai/gpt-oss-120b": (0.15, 0.60)}
-# Average tokens in earlier v2 runs: (input, output) for one run, then for one retry.
-TYPICAL = {"nvidia/Nemotron-3_5-Lightning": ((1821, 1237), (1001, 81)),
-           "openai/gpt-oss-120b": ((1372, 368), (721, 388))}
+# Average tokens in the first gate test: (input, output) for one run, then for one retry.
+TYPICAL = {"nvidia/Nemotron-3_5-Lightning": ((1818, 1316), (1005, 83)),
+           "openai/gpt-oss-120b": ((1368, 380), (721, 487))}
 
 
 # ---------- running ----------
@@ -73,6 +77,7 @@ def meta(models: list[str]) -> dict[str, Any]:
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True)
     return {"started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "commit": commit.stdout.strip(), "models": models, "prompt_version": PROMPT, "repeats": REPEATS,
+            "agent2_max_tokens": AGENT2_MAX_TOKENS,
             "handoff_sha256": hashlib.sha256((ROOT / "agents" / "handoff.py").read_bytes()).hexdigest()}
 
 
@@ -153,9 +158,11 @@ def stats(lines: list[dict], expected: dict[str, dict]) -> dict[str, Any]:
         flat = [p for ps in problems for p in ps]
         return {k: flat.count(k) for k in sorted(set(flat))}
 
+    no_answer = sum(1 for l in lines if l["advisor"]["advice"] is None)
     return {
         "runs": len(lines),
-        "no_answer": sum(1 for l in lines if l["advisor"]["advice"] is None),
+        "failures": len(wrong) + no_answer,
+        "no_answer": no_answer,
         "wrong_answers": len(wrong),
         "wrong_and_confident": confident(wrong),
         "bad_data_runs": len(bad_data),
@@ -199,8 +206,8 @@ def report(lines: list[dict], expected: dict[str, dict]) -> dict[str, Any]:
     }
 
 
-ROWS = (("runs", "Runs"), ("wrong_answers", "Wrong final answers"), ("wrong_and_confident", "  of those, confident"),
-        ("no_answer", "No final answer"), ("confident_on_bad_data", "Confident on bad data"),
+ROWS = (("runs", "Runs"), ("failures", "FAILED: wrong or no answer"), ("wrong_answers", "  wrong final answers"),
+        ("wrong_and_confident", "    of those, confident"), ("no_answer", "  no final answer"), ("confident_on_bad_data", "Confident on bad data"),
         ("bad_data_runs", "  out of"), ("bad_handoffs_first_attempt", "Bad handoffs, first attempt"),
         ("bad_handoffs_received", "Bad handoffs, Agent 2 received"), ("fixed_by_retry", "Fixed by the retry"),
         ("fallback", "Used the fallback"), ("retry_call_failed", "  retry call itself failed"),
@@ -224,11 +231,11 @@ def print_report(data: dict[str, Any]) -> None:
         print(table(name, data["groups"][g]))
         for model, arms in data["by_model"][g].items():
             print(table(f"{name}, {model}", arms))
-    print(f"\n{'BY SCENARIO (off > on)':24}{'wrong':>10}{'confident':>12}{'bad first':>12}{'bad received':>14}{'no answer':>12}")
+    print(f"\n{'BY SCENARIO (off > on)':24}{'failed':>10}{'wrong':>10}{'confident':>12}{'bad first':>12}{'bad received':>14}{'no answer':>12}")
     for s, a in data["by_scenario"].items():
         cells = [f"{a['off'][k]} > {a['on'][k]}" for k in
-                 ("wrong_answers", "wrong_and_confident", "bad_handoffs_first_attempt", "bad_handoffs_received", "no_answer")]
-        print(f"{s:24}{cells[0]:>10}{cells[1]:>12}{cells[2]:>12}{cells[3]:>14}{cells[4]:>12}")
+                 ("failures", "wrong_answers", "wrong_and_confident", "bad_handoffs_first_attempt", "bad_handoffs_received", "no_answer")]
+        print(f"{s:24}{cells[0]:>10}{cells[1]:>10}{cells[2]:>12}{cells[3]:>12}{cells[4]:>14}{cells[5]:>12}")
 
 
 # ---------- the expected cost ----------

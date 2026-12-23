@@ -40,7 +40,8 @@ def test_the_plan_is_192_runs_split_evenly():
 
 
 def test_results_never_go_to_the_official_files():
-    assert not {g.RUNS_FILE.name, g.REPORT_FILE.name} & set(OFFICIAL)
+    names = {g.RUNS_FILE.name, g.REPORT_FILE.name}
+    assert not names & {*OFFICIAL, "gate_test.jsonl", "gate_test_report.json"}  # nor to the first gate test
 
 
 @pytest.mark.parametrize("arm,gate", [("off", False), ("on", True)])
@@ -91,11 +92,13 @@ def test_false_alarms_only_count_good_data():
     assert (s["good_data_runs"], s["false_alarms"], s["fallback"]) == (0, 0, 1)
 
 
-def test_missing_answers_are_not_counted_as_right():
+def test_a_missing_answer_is_a_failure():
     line = run("snow", "off")
     line["advisor"]["advice"] = None
     s = stats(line)
-    assert (s["no_answer"], s["wrong_answers"], s["right_but_not_confident"]) == (1, 0, 0)
+    assert (s["failures"], s["no_answer"], s["wrong_answers"], s["right_but_not_confident"]) == (1, 1, 0, 0)
+    both = stats(line, run("wrong_source", "off", advice={"umbrella": False}), run("snow", "off", advice={"jacket": True}))
+    assert (both["runs"], both["failures"]) == (3, 2)
 
 
 def test_retry_cost_shows_in_tokens_and_latency():
