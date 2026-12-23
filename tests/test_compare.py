@@ -90,8 +90,8 @@ def test_jobs_are_interleaved():
 def fake_run(errors):
     calls = []
 
-    def run(model, scenario, prompt, client):
-        calls.append(1)
+    def run(model, scenario, prompt, client, gate=False):
+        calls.append(gate)
         err = errors.pop(0) if errors else None
         return {"scenario": scenario, "summarizer": {"error": err, "summary": None, "tool_output": {}},
                 "advisor": {"error": "upstream_failed", "advice": None}}
@@ -104,6 +104,12 @@ def test_rate_limit_retries_then_succeeds():
     out = compare.run_job(CUR, "snow", 1, None, {}, SETTINGS, run, waits.append)
     assert len(calls) == 2 and waits == [5] and out["rate_limit_retries"] == 1
     assert out["setup"] == "current" and "checks" in out
+
+
+def test_lab_runs_use_the_handoff_check_like_today():
+    run, calls = fake_run([])
+    compare.run_job(CUR, "snow", 1, None, {}, SETTINGS, run)
+    assert calls == [True]
 
 
 def test_rate_limit_gives_up_and_records_error():

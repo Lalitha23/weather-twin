@@ -3,6 +3,7 @@
 No Streamlit here, so it can be tested. Runs pass the scenario to the tool
 directly, so several can run at once in one process. Lab runs are saved to
 results/lab_<timestamp>.jsonl and never touch the official files.
+The handoff check is always on here, because Today always uses it.
 """
 import json
 import statistics
@@ -109,7 +110,7 @@ def run_job(setup: dict, scenario: str, repeat: int, client, expected: dict,
             settings: dict, run_fn: Callable = run_one, sleep: Callable = time.sleep) -> dict:
     wait = settings["retry_wait_s"]
     for attempt in range(settings["rate_limit_retries"] + 1):
-        line = run_fn(setup["model"], scenario, setup["prompt_version"], client)
+        line = run_fn(setup["model"], scenario, setup["prompt_version"], client, gate=True)
         if not _rate_limited(line) or attempt == settings["rate_limit_retries"]:
             break
         sleep(wait)

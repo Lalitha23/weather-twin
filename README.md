@@ -45,8 +45,8 @@ get_weather (live or twin) -> Agent 1 Summarizer -> handoff check -> Agent 2 Adv
 - **Handoff check.** Plain code sits between the agents and compares Agent 1's summary with the tool's answer.
   If a number changed, or the data is bad and Agent 1 didn't say so, Agent 1 gets one retry with reason codes only.
   If it fails again, the tool's numbers are restored and the data is marked not OK. Agent 1's notes never reach
-  Agent 2. It was added after the official run below, so those results are without it. Today always uses it. In the
-  runner it is off unless you pass `--gate`, and the live comparison runs without it.
+  Agent 2. It was added after the official run below, so those results are without it. Today and the live
+  comparison always use it. In the runner it is off unless you pass `--gate`.
 - **Checks are plain code, with no LLM judge.** Every run is scored by eight pass/fail rules, and each
   scenario x model x prompt cell runs 3 times.
 
