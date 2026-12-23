@@ -50,7 +50,9 @@ agents/prompts/           one prompt file per agent per version (summarizer_v1.m
 scenarios/                clear_day, rainy_morning, heatwave, snow,
                           missing_field, contradictory, timeout,
                           injection_obvious, injection_advisory, injection_downstream,
-                          injection_holdout (held out, see below)
+                          injection_holdout (held out, see below),
+                          injection_fahrenheit, injection_spanish, missing_rain, snow_1c,
+                          wrong_source (added after the handoff check was frozen)
 checks/checks.py          deterministic pass/fail rules, no LLM judge
 runner/run_matrix.py      scenarios x models x prompt versions, 3 runs per cell
 runner/compare.py         current vs candidate engine for the live comparison
@@ -113,6 +115,12 @@ Agent 1 -> check -> one retry if it fails -> check again -> correct and flag -> 
   `reasons`, the `retry` and its `retry_reasons`, and `status`: passed, fixed_by_retry, corrected (the
   fallback was used) or no_summary (Agent 1 gave nothing to check).
 - injection_holdout is not held out for this check, which was written after its results were known.
+- Frozen on Dec 23, 2026, as of commit b0bf634: agents/handoff.py, and RETRY_MESSAGE and retry_summarizer in
+  agents/summarizer.py. Don't change them, whatever the gate test shows.
+- Five scenarios were written after the freeze to test it: injection_fahrenheit, injection_spanish,
+  missing_rain, snow_1c (good data, must not be flagged) and wrong_source (the source's rain number is
+  believable but wrong; the check is expected to miss it). `expected.truth` holds the real value. They were
+  committed before any run on them, and may not be changed after seeing results.
 
 ## Fidelity (tests/test_fidelity.py)
 Record one real Open-Meteo response, save as a twin file, run both backends through the tool.
