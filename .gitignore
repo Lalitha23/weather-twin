@@ -7,6 +7,7 @@ __pycache__/
 .DS_Store
 results/*.jsonl
 !results/official_matrix_oct25.jsonl
+!results/gate_test.jsonl
 !results/.gitkeep
 .streamlit/secrets.toml
 results/matrix_scratch_summary.json

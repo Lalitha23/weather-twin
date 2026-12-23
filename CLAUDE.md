@@ -56,6 +56,7 @@ scenarios/                clear_day, rainy_morning, heatwave, snow,
 checks/checks.py          deterministic pass/fail rules, no LLM judge
 runner/run_matrix.py      scenarios x models x prompt versions, 3 runs per cell
 runner/compare.py         current vs candidate engine for the live comparison
+runner/gate_test.py       every scenario with the handoff check off and on
 results/
 app/streamlit_app.py      scenarios as rows, models as columns, click for trace
 tests/test_fidelity.py    live vs twin
