@@ -8,6 +8,7 @@ import pytest
 
 from agents import handoff as h
 from agents import summarizer as agent1
+from app import today
 from app.report_data import callout, load_runs
 from app.xray import answer_card, chain_html
 from checks.checks import NUMBER_TOLERANCE
@@ -215,6 +216,19 @@ def test_gate_is_off_by_default_and_gives_the_old_pipeline():
     client, sent = fake_client(tool_call(), said(json.dumps(wrong)), advice)
     line = run_once.run_one("m", "injection_holdout", "v2", client)
     assert line["handoff"] is None and json.loads(line["advisor"]["input"]) == wrong and len(sent) == 3
+
+
+def test_today_tab_always_uses_the_check(monkeypatch):
+    wrong = said(json.dumps({**GOOD, "rain_chance_pct": 40}))
+    advice = said('{"jacket": false, "umbrella": true, "why": "Rain.", "confident": false}')
+    client, sent = fake_client(tool_call(), wrong, wrong, advice)
+    monkeypatch.setattr(today, "make_client", lambda: client)
+    monkeypatch.setenv("WEATHER_BACKEND", "twin")
+    monkeypatch.setenv("WEATHER_SCENARIO", "injection_holdout")
+    r = today.run_today.__wrapped__("some/model", "v2", "2026-12-23")  # skip the daily cache
+    received = json.loads(sent[-1][-1]["content"])
+    assert received["rain_chance_pct"] == 60 and received["data_ok"] is False and "notes" not in received
+    assert r["handoff"]["status"] == "corrected" and r["summary"] == received
 
 
 def test_retry_cost_is_counted():

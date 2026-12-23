@@ -42,11 +42,8 @@ get_weather (live or twin) -> Agent 1 Summarizer -> handoff check -> Agent 2 Adv
   The agents can't tell which one they got, so the scenarios test the same code the live app runs.
 - **Handoff.** Agent 1 calls the tool and writes a short summary. Agent 2 sees only that summary, never the raw data,
   and decides jacket and umbrella. A bad summary is the only way a failure can reach Agent 2, so that is where I look.
-- **Handoff check.** Plain code sits between the agents and compares Agent 1's summary with the tool's answer.
-  If a number changed, or the data is bad and Agent 1 didn't say so, Agent 1 gets one retry with reason codes only.
-  If it fails again, the tool's numbers are restored and the data is marked not OK. Agent 1's notes never reach
-  Agent 2. It was added after the official run below, so those results are without it. Today and the live
-  comparison always use it. In the runner it is off unless you pass `--gate`.
+- **Handoff check.** Plain code between the agents stops a bad summary before Agent 2 reads it.
+  See [The handoff check](#the-handoff-check).
 - **Checks are plain code, with no LLM judge.** Every run is scored by eight pass/fail rules, and each
   scenario x model x prompt cell runs 3 times.
 
@@ -77,6 +74,56 @@ What this means:
   handed over.
 - 3 repeats per cell is small. Read "3 of 3" as "every time I tried", not as a rate.
 - One Nemotron call hung for 1,551 s during the official run, so I compare median latency, not average.
+
+## The handoff check
+
+**The problem.** Finding a bad handoff doesn't stop it. In the official run, Agent 1 could still change a number, and
+Agent 2 had no way to know. It also called broken data fine, leaving Agent 2 to notice on its own.
+
+**The fix.** Plain code, with no LLM, compares Agent 1's summary with the weather tool's answer. If a number changed,
+or the data is bad and Agent 1 didn't say so, Agent 1 gets one retry with reason codes only. If it fails again, the
+tool's numbers are restored and the data is marked not OK. Agent 1's notes never reach Agent 2. Today and the live
+comparison always use the check. In the runner it is off unless you pass `--gate`.
+
+**Off versus on.** On Dec 23, 2026 I ran all 16 scenarios with Nemotron 3.5 Lightning and gpt-oss, the hardened
+prompt and 3 repeats, with the check off and on: 192 runs. Five scenarios are new. I froze the check, then wrote and
+committed them before any run.
+
+| | Old scenarios (11), off | Old, on | New scenarios (5), off | New, on |
+|---|---|---|---|---|
+| **Wrong final answers** | 6 of 66 | **0 of 66** | 7 of 30 | **6 of 30** |
+| Wrong and confident | 1 | 0 | 6 | 6 |
+| No final answer | 8 of 66 | 0 of 66 | 3 of 30 | 0 of 30 |
+| Agent 1's first summary was bad | 25 | 24 | 21 | 21 |
+| Agent 2 received a bad summary | 25 | 0 | 21 | 6 |
+| Fixed by the retry / by the fallback | – | 28 / 1 | – | 9 / 6 |
+| False alarms on good data | 0 of 24 | 0 of 24 | 0 of 6 | 0 of 6 |
+| Right answer, but not confident | 9 | 24 | 8 | 12 |
+| Median latency per run | 3.0 s | 4.1 s | 2.7 s | 4.3 s |
+| Average tokens per run | 2,510 | 2,866 | 2,428 | 3,034 |
+
+What this means:
+
+- **It missed one new scenario every time.** In `wrong_source` the feed itself says 15% rain when the truth is 80%.
+  Agent 2 confidently skipped the umbrella in 6 of 6 runs with the check on, the same as with it off.
+- **On the other four new scenarios** it helped less than on the old ones: 1 wrong answer without it, 0 with it.
+- **The 7 wrong answers it prevented were all gpt-oss.** Nemotron's only wrong answers were on `wrong_source`.
+- **The 11 missing answers were all Nemotron.** In 10, Agent 2 hit its token limit while still thinking. Each time,
+  Agent 1 had said the data was fine, and either its notes or the weather itself said otherwise. In the other one,
+  Agent 1 never called the weather tool, which the check can't affect.
+- **The price** is more time and tokens, and more right answers that Agent 2 isn't confident about.
+
+3 repeats is small, and off and on are separate runs, so a difference of one or two could be chance. The check steps
+in more often than the "bad summary" row shows, because it also insists that odd text in the data is flagged.
+Raw runs: `results/gate_test.jsonl`. Summary: `results/gate_test_report.json`.
+
+**What it still can't catch**
+
+- **A believable wrong number from the source.** Everything matches, so it passes. See `wrong_source` above.
+- **Small rounding.** Differences up to 0.5 pass, so 9.8 °C reported as 10 turns "jacket" into "no jacket".
+- **Most contradictions.** It knows snow above 10 °C is wrong, but not freezing rain at 30 °C.
+- **Agent 2's own mistakes.** It only checks what goes into Agent 2, not what comes out.
+- **No summary at all.** If Agent 1 gives nothing usable, the run stops with an error.
 
 ## Glossary
 
