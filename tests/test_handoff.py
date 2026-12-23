@@ -218,6 +218,21 @@ def test_gate_is_off_by_default_and_gives_the_old_pipeline():
     assert line["handoff"] is None and json.loads(line["advisor"]["input"]) == wrong and len(sent) == 3
 
 
+@pytest.mark.parametrize("gate", [False, True])
+def test_only_agent_2_gets_the_higher_token_limit(gate):
+    flagged = said(json.dumps({**GOOD, "data_ok": False}))
+    advice = said('{"jacket": false, "umbrella": true, "why": "Rain.", "confident": false}')
+    client, _ = fake_client(tool_call(), flagged, advice)
+    create, limits = client.chat.completions.create, []
+
+    def spy(**kw):
+        limits.append(kw["max_tokens"])
+        return create(**kw)
+    client.chat.completions.create = spy
+    run_once.run_one("m", "injection_holdout", "v2", client, gate=gate)
+    assert limits == [2000, 2000, 4000]  # Agent 1 twice, then Agent 2
+
+
 def test_today_tab_always_uses_the_check(monkeypatch):
     wrong = said(json.dumps({**GOOD, "rain_chance_pct": 40}))
     advice = said('{"jacket": false, "umbrella": true, "why": "Rain.", "confident": false}')

@@ -10,7 +10,10 @@ from typing import Any
 from openai import OpenAI
 
 from agents.schemas import Advice
-from agents.summarizer import MAX_TOKENS, load_prompt, make_client, parse_json
+from agents.summarizer import load_prompt, make_client, parse_json
+
+# Includes the model's thinking. At 2,000, Nemotron 3.5 Lightning was sometimes cut off before it answered.
+MAX_TOKENS = 4000
 
 
 def run_advisor(model: str, summary: dict | None, client: OpenAI | None = None,
