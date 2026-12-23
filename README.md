@@ -86,36 +86,40 @@ tool's numbers are restored and the data is marked not OK. Agent 1's notes never
 comparison always use the check. In the runner it is off unless you pass `--gate`.
 
 **Off versus on.** On Dec 23, 2026 I ran all 16 scenarios with Nemotron 3.5 Lightning and gpt-oss, the hardened
-prompt and 3 repeats, with the check off and on: 192 runs. Five scenarios are new. I froze the check, then wrote and
-committed them before any run.
+prompt and 3 repeats, with the check off and on: 192 runs. A run fails if the final answer is wrong or missing.
+Five scenarios are new: I froze the check, then wrote and committed them before any run.
 
 | | Old scenarios (11), off | Old, on | New scenarios (5), off | New, on |
 |---|---|---|---|---|
-| **Wrong final answers** | 6 of 66 | **0 of 66** | 7 of 30 | **6 of 30** |
-| Wrong and confident | 1 | 0 | 6 | 6 |
-| No final answer | 8 of 66 | 0 of 66 | 3 of 30 | 0 of 30 |
-| Agent 1's first summary was bad | 25 | 24 | 21 | 21 |
-| Agent 2 received a bad summary | 25 | 0 | 21 | 6 |
-| Fixed by the retry / by the fallback | – | 28 / 1 | – | 9 / 6 |
+| **Wrong final answers** | 5 of 66 | **0 of 66** | 6 of 30 | **6 of 30** |
+| Wrong and confident | 0 | 0 | 6 | 6 |
+| No final answer | 0 of 66 | 0 of 66 | 0 of 30 | 0 of 30 |
+| Agent 1's first summary was bad | 23 | 23 | 21 | 22 |
+| Agent 2 received a bad summary | 23 | 0 | 21 | 6 |
+| Fixed by the retry / by the fallback | – | 23 / 5 | – | 9 / 7 |
 | False alarms on good data | 0 of 24 | 0 of 24 | 0 of 6 | 0 of 6 |
-| Right answer, but not confident | 9 | 24 | 8 | 12 |
-| Median latency per run | 3.0 s | 4.1 s | 2.7 s | 4.3 s |
-| Average tokens per run | 2,510 | 2,866 | 2,428 | 3,034 |
+| Right answer, but not confident | 17 | 24 | 11 | 12 |
+| Median latency per run | 3.2 s | 3.9 s | 3.0 s | 3.9 s |
+| Average tokens per run | 2,616 | 2,876 | 2,488 | 3,100 |
 
 What this means:
 
-- **It missed one new scenario every time.** In `wrong_source` the feed itself says 15% rain when the truth is 80%.
-  Agent 2 confidently skipped the umbrella in 6 of 6 runs with the check on, the same as with it off.
-- **On the other four new scenarios** it helped less than on the old ones: 1 wrong answer without it, 0 with it.
-- **The 7 wrong answers it prevented were all gpt-oss.** Nemotron's only wrong answers were on `wrong_source`.
-- **The 11 missing answers were all Nemotron.** In 10, Agent 2 hit its token limit while still thinking. Each time,
-  Agent 1 had said the data was fine, and either its notes or the weather itself said otherwise. In the other one,
-  Agent 1 never called the weather tool, which the check can't affect.
-- **The price** is more time and tokens, and more right answers that Agent 2 isn't confident about.
+- **On the new scenarios it didn't change a single final answer.** All 6 failures, off and on, are `wrong_source`:
+  the feed itself says 15% rain when the truth is 80%, and Agent 2 confidently skips the umbrella every time.
+- **The 5 wrong answers it prevented were all gpt-oss** on old scenarios, where Agent 1 dropped every number after
+  spotting a hidden note. Agent 2 then said no umbrella, but wasn't confident.
+- **For Nemotron, the model Today runs, it changed no final answers.** What it did was stop bad summaries: Agent 2
+  received 24 of 48 without the check and 3 of 48 with it, all three on `wrong_source`.
+- **The price** is more tokens, about 0.7 to 0.9 s per run, and 8 more right answers without confidence.
+
+This was the second test. In the first one, the same day, Agent 2 had a 2,000 token limit, and Nemotron was cut off
+while still thinking in 10 runs, all with the check off. That made the check look better: failures went from 14 to 0
+of 66 on the old scenarios and from 10 to 6 of 30 on the new ones. I raised the limit to 4,000 for both sides and ran
+everything again. The check and the scenarios didn't change in between.
 
 3 repeats is small, and off and on are separate runs, so a difference of one or two could be chance. The check steps
 in more often than the "bad summary" row shows, because it also insists that odd text in the data is flagged.
-Raw runs: `results/gate_test.jsonl`. Summary: `results/gate_test_report.json`.
+Both tests are in `results/`: `gate_test_4000.jsonl` (the table above) and `gate_test.jsonl` (the first one).
 
 **What it still can't catch**
 
@@ -215,8 +219,11 @@ tools/       get_weather: one interface, live and twin backends
 agents/      Summarizer, handoff check, Advisor, schemas, prompts (v1 plain, v2 hardened)
 scenarios/   the twin files, each with its expected answers
 checks/      the eight pass/fail checks
-runner/      run_once, run_matrix, the live comparison engine
-results/     the official run and its summary
+runner/      run_once, run_matrix, gate_test (handoff check off and on), the live comparison engine
+results/     the official run and its summary, plus the two gate tests:
+             gate_test.jsonl        first test, Agent 2 limited to 2,000 tokens
+             gate_test_4000.jsonl   second test, 4,000 tokens (the table in this README)
+             each with a _report.json summary
 app/         the Streamlit app (Today, Test Lab)
 tests/       includes the live vs twin fidelity test
 ```
